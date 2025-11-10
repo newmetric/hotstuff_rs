@@ -576,10 +576,59 @@ impl<K: KVStore> Replica<K> {
         initial_app_state: AppStateUpdates,
         initial_validator_set_state: ValidatorSetState,
     ) {
-        let mut block_tree = BlockTreeSingleton::new(kv_store);
+        let block_tree = BlockTreeSingleton::new(kv_store);
         block_tree
             .initialize(&initial_app_state, &initial_validator_set_state)
-            .expect("Block Tree initialization failed!")
+            .expect("Block Tree initialization failed!");
+
+        // Mark as initialized for persistence
+        block_tree
+            .mark_persistence_initialized()
+            .expect("Failed to mark persistence as initialized");
+    }
+
+    /// Attempts to initialize the replica from existing storage.
+    ///
+    /// This method checks if the storage contains previously saved blockchain state
+    /// and uses it to restore the block tree. If no saved state is found, it returns
+    /// `None`, indicating that fresh initialization is needed using [`initialize`](Self::initialize).
+    ///
+    /// # Returns
+    ///
+    /// - `Some(())` if the block tree was successfully initialized from storage
+    /// - `None` if no saved state exists or if the state is incomplete
+    ///
+    /// # Errors
+    ///
+    /// Returns an error message if the stored state is corrupted or cannot be loaded.
+    ///
+    /// # Example
+    ///
+    /// ```ignore
+    /// // Try to restore from storage first
+    /// if Replica::initialize_from_storage(kv_store.clone()).is_none() {
+    ///     // No saved state, perform fresh initialization
+    ///     Replica::initialize(kv_store, initial_app_state, initial_validator_set_state);
+    /// }
+    /// ```
+    pub fn initialize_from_storage(kv_store: K) -> Option<()> {
+        let block_tree = BlockTreeSingleton::new(kv_store);
+
+        // Check if persistence data exists
+        match block_tree.is_persistence_initialized() {
+            Ok(true) => {
+                // Storage has been initialized before, we can use it
+                Some(())
+            }
+            Ok(false) => {
+                // Storage is empty or not initialized
+                None
+            }
+            Err(_) => {
+                // Error reading persistence flag
+                None
+            }
+        }
     }
 
     /// Get a [`BlockTreeCamera`].

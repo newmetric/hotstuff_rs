@@ -24,8 +24,8 @@ pub trait KVStore: KVGet + Clone + Send + 'static {
     type WriteBatch: WriteBatch;
     type Snapshot<'a>: 'a + KVGet;
 
-    fn write(&mut self, wb: Self::WriteBatch);
-    fn clear(&mut self);
+    fn write(&self, wb: Self::WriteBatch);
+    fn clear(&self);
     fn snapshot<'b>(&'b self) -> Self::Snapshot<'_>;
 }
 
@@ -514,6 +514,8 @@ pub enum Key {
     ValidatorSetUpdateHeight,
     ValidatorSetUpdateDecided,
     HighestViewPhaseVoted,
+    PersistenceInitialized,
+    LatestBlockHeight,
 }
 
 impl Display for Key {
@@ -544,6 +546,8 @@ impl Display for Key {
             &Key::ValidatorSetUpdateHeight => write!(f, "Validator Set Update Block Height"),
             &Key::ValidatorSetUpdateDecided => write!(f, "Validator Set Update Decided"),
             &Key::HighestViewPhaseVoted => write!(f, "Highest View Phase-Voted"),
+            &Key::PersistenceInitialized => write!(f, "Persistence Initialized"),
+            &Key::LatestBlockHeight => write!(f, "Latest Block Height"),
         }
     }
 }

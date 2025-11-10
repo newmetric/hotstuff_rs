@@ -153,6 +153,10 @@ pub const VALIDATOR_SET_UPDATE_BLOCK_HEIGHT: [u8; 1] = [14];
 pub const VALIDATOR_SET_UPDATE_DECIDED: [u8; 1] = [15];
 pub const HIGHEST_VIEW_PHASE_VOTED: [u8; 1] = [16];
 
+// Persistence metadata keys
+pub const PERSISTENCE_INITIALIZED: [u8; 1] = [17];
+pub const LATEST_BLOCK_HEIGHT: [u8; 1] = [18];
+
 // Fields of Block
 pub const BLOCK_HEIGHT: [u8; 1] = [0];
 pub const BLOCK_JUSTIFY: [u8; 1] = [1];

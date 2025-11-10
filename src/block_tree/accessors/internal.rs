@@ -31,7 +31,7 @@
 
 use std::{cmp::max, iter::successors, sync::mpsc::Sender, time::SystemTime};
 
-use borsh::BorshSerialize;
+use borsh::{BorshDeserialize, BorshSerialize};
 
 use crate::{
     events::{
@@ -103,7 +103,7 @@ impl<K: KVStore> BlockTreeSingleton<K> {
     /// `kv_store`, before any of the other functions (except the constructors `new` or `new_unsafe`) are
     /// called.
     pub fn initialize(
-        &mut self,
+        &self,
         initial_app_state: &AppStateUpdates,
         initial_validator_set_state: &ValidatorSetState,
     ) -> Result<(), BlockTreeError> {
@@ -140,7 +140,7 @@ impl<K: KVStore> BlockTreeSingleton<K> {
     }
 
     /// Atomically write the changes in `write_batch` into the `BlockTreeSingleton`.
-    pub fn write(&mut self, write_batch: BlockTreeWriteBatch<K::WriteBatch>) {
+    pub fn write(&self, write_batch: BlockTreeWriteBatch<K::WriteBatch>) {
         self.0.write(write_batch.0)
     }
 
@@ -472,6 +472,9 @@ impl<K: KVStore> BlockTreeSingleton<K> {
                 // Update the highest committed block.
                 wb.set_highest_committed_block(b)?;
 
+                // Save the latest block height for persistence
+                wb.set_latest_block_height(block_height)?;
+
                 // Return the blocks committed so far together with their corresponding validator set updates.
                 Ok(committed_blocks)
             };
@@ -739,6 +742,72 @@ impl<K: KVStore> BlockTreeSingleton<K> {
             Ok(self.block_height(&block)?)
         } else {
             Ok(None)
+        }
+    }
+}
+
+/// Persistence-related methods.
+///
+/// These methods support saving and loading persistence metadata for recovery after restart.
+impl<K: KVStore> BlockTreeSingleton<K> {
+    /// Check if the block tree has been initialized with persistence data.
+    pub fn is_persistence_initialized(&self) -> Result<bool, BlockTreeError> {
+        Ok(self.0.get(&variables::PERSISTENCE_INITIALIZED).is_some())
+    }
+
+    /// Mark the block tree as initialized with persistence data.
+    pub fn mark_persistence_initialized(&self) -> Result<(), BlockTreeError> {
+        let mut wb = BlockTreeWriteBatch::<K::WriteBatch>::new();
+        wb.0.set(
+            &variables::PERSISTENCE_INITIALIZED,
+            &true
+                .try_to_vec()
+                .map_err(|err| KVSetError::SerializeValueError {
+                    key: Key::PersistenceInitialized,
+                    source: err,
+                })?,
+        );
+        self.write(wb);
+        Ok(())
+    }
+
+    /// Get the latest committed block height from storage.
+    pub fn get_latest_block_height(&self) -> Result<Option<BlockHeight>, BlockTreeError> {
+        if let Some(bytes) = self.0.get(&variables::LATEST_BLOCK_HEIGHT) {
+            Ok(Some(BlockHeight::try_from_slice(&bytes).map_err(
+                |err| KVGetError::DeserializeValueError {
+                    key: Key::LatestBlockHeight,
+                    source: err,
+                },
+            )?))
+        } else {
+            Ok(None)
+        }
+    }
+
+    /// Save the latest committed block height to storage.
+    pub fn save_latest_block_height(&self, height: BlockHeight) -> Result<(), BlockTreeError> {
+        let mut wb = BlockTreeWriteBatch::<K::WriteBatch>::new();
+        wb.0.set(
+            &variables::LATEST_BLOCK_HEIGHT,
+            &height
+                .try_to_vec()
+                .map_err(|err| KVSetError::SerializeValueError {
+                    key: Key::LatestBlockHeight,
+                    source: err,
+                })?,
+        );
+        self.write(wb);
+        Ok(())
+    }
+
+    /// Load the validator set state from storage.
+    /// Returns None if the state is not fully initialized.
+    pub fn load_validator_set_state(&self) -> Result<Option<ValidatorSetState>, BlockTreeError> {
+        // Use the existing validator_set_state() method which already loads all the needed data
+        match self.validator_set_state() {
+            Ok(state) => Ok(Some(state)),
+            Err(_) => Ok(None),
         }
     }
 }
@@ -1173,6 +1242,20 @@ impl<W: WriteBatch> BlockTreeWriteBatch<W> {
                 .try_to_vec()
                 .map_err(|err| KVSetError::SerializeValueError {
                     key: Key::HighestViewPhaseVoted,
+                    source: err,
+                })?,
+        ))
+    }
+
+    /* ↓↓↓ Latest Block Height (for persistence) ↓↓↓ */
+
+    pub fn set_latest_block_height(&mut self, height: BlockHeight) -> Result<(), BlockTreeError> {
+        Ok(self.0.set(
+            &variables::LATEST_BLOCK_HEIGHT,
+            &height
+                .try_to_vec()
+                .map_err(|err| KVSetError::SerializeValueError {
+                    key: Key::LatestBlockHeight,
                     source: err,
                 })?,
         ))
